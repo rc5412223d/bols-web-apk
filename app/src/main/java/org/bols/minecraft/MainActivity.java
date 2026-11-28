@@ -260,7 +260,6 @@ public class MainActivity extends Activity {
                 passwordAction.setOnClickListener(v->showPasswordChangeDialog());
             }
             body.addView(profile);
-            if(!session.isEmpty()) loadAuthAccountInfo();
 
             addSpace(18); addSectionHeader("應用程式","APP TOOLS"); addSpace(9);
             LinearLayout diagnostic=panel(); diagnostic.setOrientation(LinearLayout.HORIZONTAL); diagnostic.setGravity(Gravity.CENTER_VERTICAL);
