@@ -102,6 +102,10 @@ public class MainActivity extends Activity {
     private String active="首頁";
     private String userName="";
     private String session="";
+    private boolean authHasPassword=false;
+    private boolean authGoogleLinked=false;
+    private boolean authEmailVerified=false;
+    private String authEmail="";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -113,7 +117,7 @@ public class MainActivity extends Activity {
         buildShell();
         showTab("首頁");
         askNotificationPermission();
-        if(!session.isEmpty()) registerCurrentPushToken();
+        if(!session.isEmpty()) { registerCurrentPushToken(); loadAuthAccountInfo(); }
         handleAuthIntent(getIntent());
     }
 
@@ -202,9 +206,14 @@ public class MainActivity extends Activity {
             if(session.isEmpty()) {
                 addSpace(8); LinearLayout loginCard=panel();
                 loginCard.addView(txt("登入後解鎖完整功能",16,WHITE,true));
-                loginCard.addView(txt("使用 Google 帳號登入，即可加入聊天室與語音大廳。",12,MUTED,false));
-                Button login=button("使用 Google 登入"); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48)); lp.topMargin=dp(12);
-                loginCard.addView(login,lp); login.setOnClickListener(v->startGoogleLogin()); body.addView(loginCard);
+                loginCard.addView(txt("可使用 Google 或 Email 帳號登入，帳號資料會同步到聊天室。",12,MUTED,false));
+                Button googleLogin=button("使用 Google 登入");
+                LinearLayout.LayoutParams googleLp=new LinearLayout.LayoutParams(-1,dp(48)); googleLp.topMargin=dp(12);
+                loginCard.addView(googleLogin,googleLp); googleLogin.setOnClickListener(v->startGoogleLogin());
+                Button emailLogin=secondaryButton("使用 Email 登入／註冊");
+                LinearLayout.LayoutParams emailLp=new LinearLayout.LayoutParams(-1,dp(46)); emailLp.topMargin=dp(8);
+                loginCard.addView(emailLogin,emailLp); emailLogin.setOnClickListener(v->showEmailAuthDialog());
+                body.addView(loginCard);
             }
         } else if(tab.equals("公告")) {
             addSectionHeader("伺服器公告","NEWS & UPDATES");
@@ -227,9 +236,31 @@ public class MainActivity extends Activity {
             details.addView(txt(session.isEmpty()?"尚未登入":userName,17,WHITE,true));
             details.addView(txt(session.isEmpty()?"訪客帳號":"已連結無垠伺服器帳號",11,MUTED,false));
             identity.addView(details,new LinearLayout.LayoutParams(0,-2,1)); profile.addView(identity);
+            if(!session.isEmpty()) {
+                String linkState=authGoogleLinked?"Google 已連結":"尚未連結 Google";
+                String emailState=authEmailVerified?"Email 已驗證":"Email 尚未驗證";
+                TextView accountState=txt(linkState+"  ·  "+emailState,11,MUTED,false);
+                LinearLayout.LayoutParams stateLp=new LinearLayout.LayoutParams(-1,-2); stateLp.topMargin=dp(8); profile.addView(accountState,stateLp);
+            }
             Button action=button(session.isEmpty()?"使用 Google 登入":"登出帳號");
             LinearLayout.LayoutParams actionLp=new LinearLayout.LayoutParams(-1,dp(48)); actionLp.topMargin=dp(17); profile.addView(action,actionLp);
-            action.setOnClickListener(v->{if(session.isEmpty())startGoogleLogin();else logout();}); body.addView(profile);
+            action.setOnClickListener(v->{if(session.isEmpty())startGoogleLogin();else logout();});
+            if(session.isEmpty()) {
+                Button emailAction=secondaryButton("使用 Email 登入／註冊");
+                LinearLayout.LayoutParams emailLp=new LinearLayout.LayoutParams(-1,dp(46)); emailLp.topMargin=dp(8); profile.addView(emailAction,emailLp);
+                emailAction.setOnClickListener(v->showEmailAuthDialog());
+            } else {
+                if(!authGoogleLinked) {
+                    Button link=secondaryButton("連結 Google 帳號");
+                    LinearLayout.LayoutParams linkLp=new LinearLayout.LayoutParams(-1,dp(46)); linkLp.topMargin=dp(8); profile.addView(link,linkLp);
+                    link.setOnClickListener(v->startGoogleLink());
+                }
+                Button passwordAction=secondaryButton(authHasPassword?"變更帳號密碼":"設定帳號密碼");
+                LinearLayout.LayoutParams passwordLp=new LinearLayout.LayoutParams(-1,dp(46)); passwordLp.topMargin=dp(8); profile.addView(passwordAction,passwordLp);
+                passwordAction.setOnClickListener(v->showPasswordChangeDialog());
+            }
+            body.addView(profile);
+            if(!session.isEmpty()) loadAuthAccountInfo();
 
             addSpace(18); addSectionHeader("應用程式","APP TOOLS"); addSpace(9);
             LinearLayout diagnostic=panel(); diagnostic.setOrientation(LinearLayout.HORIZONTAL); diagnostic.setGravity(Gravity.CENTER_VERTICAL);
@@ -830,12 +861,258 @@ public class MainActivity extends Activity {
         TextView message=txt("登入後即可使用這項社群功能。",12,MUTED,false);
         LinearLayout.LayoutParams messageLp=new LinearLayout.LayoutParams(-1,-2); messageLp.topMargin=dp(5); p.addView(message,messageLp);
         Button b=button("使用 Google 登入"); LinearLayout.LayoutParams buttonLp=new LinearLayout.LayoutParams(-1,dp(48));
-        buttonLp.topMargin=dp(13); p.addView(b,buttonLp); b.setOnClickListener(v->startGoogleLogin()); body.addView(p);
+        buttonLp.topMargin=dp(13); p.addView(b,buttonLp); b.setOnClickListener(v->startGoogleLogin());
+        Button email=secondaryButton("使用 Email 登入／註冊");
+        LinearLayout.LayoutParams emailLp=new LinearLayout.LayoutParams(-1,dp(46)); emailLp.topMargin=dp(8);
+        p.addView(email,emailLp); email.setOnClickListener(v->showEmailAuthDialog()); body.addView(p);
     }
 
     private void startGoogleLogin() {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(AUTH))); }
         catch(Exception e){ Toast.makeText(this,"無法開啟 Google 登入。",Toast.LENGTH_LONG).show(); }
+    }
+
+
+    private EditText authField(String hint, boolean password) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setTextSize(15);
+        field.setTextColor(WHITE);
+        field.setHintTextColor(MUTED);
+        field.setHint(hint);
+        field.setPadding(dp(13),dp(10),dp(13),dp(10));
+        field.setBackground(outline(PANEL2,BORDER,dp(12)));
+        field.setInputType(password
+            ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            : android.text.InputType.TYPE_CLASS_TEXT);
+        return field;
+    }
+
+    private void showEmailAuthDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(22),dp(8),dp(22),0);
+        EditText email = authField("Email 地址", false);
+        email.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText password = authField("密碼（至少 10 個字元）", true);
+        EditText displayName = authField("顯示名稱（註冊時可填）", false);
+        addAuthField(form,"Email",email);
+        addAuthField(form,"密碼",password);
+        addAuthField(form,"顯示名稱（選填）",displayName);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Email 帳號")
+            .setMessage("可以登入既有帳號，或建立新的無垠帳號。")
+            .setView(form)
+            .setPositiveButton("登入",null)
+            .setNeutralButton("註冊",null)
+            .setNegativeButton("取消",null)
+            .create();
+        dialog.setOnShowListener(v -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                submitPasswordAuth(false,email.getText().toString(),password.getText().toString(),displayName.getText().toString(),dialog);
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
+                submitPasswordAuth(true,email.getText().toString(),password.getText().toString(),displayName.getText().toString(),dialog);
+            });
+        });
+        dialog.show();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    }
+
+    private void addAuthField(LinearLayout parent,String label,EditText field) {
+        TextView title=txt(label,11,MUTED,true);
+        LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-1,-2);
+        titleLp.topMargin=dp(9);
+        parent.addView(title,titleLp);
+        LinearLayout.LayoutParams fieldLp=new LinearLayout.LayoutParams(-1,dp(49));
+        fieldLp.topMargin=dp(5);
+        parent.addView(field,fieldLp);
+    }
+
+    private JSONObject authRequest(String path, JSONObject payload, String bearer) throws Exception {
+        HttpURLConnection connection=null;
+        try {
+            connection=(HttpURLConnection)new URL(API+path).openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(15000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type","application/json; charset=UTF-8");
+            if(bearer!=null && !bearer.isEmpty()) connection.setRequestProperty("Authorization","Bearer "+bearer);
+            try(OutputStream os=connection.getOutputStream()) {
+                os.write(payload.toString().getBytes("UTF-8"));
+            }
+            int status=connection.getResponseCode();
+            BufferedReader reader=new BufferedReader(new InputStreamReader(
+                status>=200 && status<300?connection.getInputStream():connection.getErrorStream(),"UTF-8"));
+            StringBuilder response=new StringBuilder();
+            String line;
+            while((line=reader.readLine())!=null) response.append(line);
+            reader.close();
+            JSONObject data=new JSONObject(response.toString());
+            if(status<200 || status>=300 || !data.optBoolean("ok")) {
+                throw new Exception(data.optString("error","伺服器回應錯誤（HTTP "+status+"）"));
+            }
+            return data;
+        } finally {
+            if(connection!=null) connection.disconnect();
+        }
+    }
+
+    private void submitPasswordAuth(boolean register,String email,String password,String name,AlertDialog dialog) {
+        String normalizedEmail=email==null?"":email.trim();
+        String submittedPassword=password==null?"":password;
+        if(normalizedEmail.isEmpty() || submittedPassword.isEmpty()) {
+            Toast.makeText(this,"請輸入 Email 和密碼。",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        dialog.getButton(register?AlertDialog.BUTTON_NEUTRAL:AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        new Thread(() -> {
+            try {
+                JSONObject payload=new JSONObject();
+                payload.put("email",normalizedEmail);
+                payload.put("password",submittedPassword);
+                if(register) payload.put("name",name==null?"":name.trim());
+                JSONObject data=authRequest(register?"/api/auth/register":"/api/auth/login",payload,null);
+                String token=data.optString("session","");
+                JSONObject user=data.optJSONObject("user");
+                if(token.isEmpty() || user==null) throw new Exception("伺服器回傳資料不完整。");
+                String accountName=user.optString("name",normalizedEmail);
+                getPreferences(MODE_PRIVATE).edit().putString("session",token).putString("name",accountName).apply();
+                runOnUiThread(() -> {
+                    dialog.dismiss();
+                    session=token;
+                    userName=accountName;
+                    authHasPassword=true;
+                    authGoogleLinked=user.optBoolean("googleLinked",false);
+                    authEmailVerified=user.optBoolean("emailVerified",false);
+                    authEmail=user.optString("email",normalizedEmail);
+                    buildShell();
+                    showTab("首頁");
+                    registerCurrentPushToken();
+                    Toast.makeText(this,register?"帳號建立成功！":"登入成功，歡迎回來！",Toast.LENGTH_LONG).show();
+                });
+            } catch(Exception e) {
+                runOnUiThread(() -> {
+                    dialog.getButton(register?AlertDialog.BUTTON_NEUTRAL:AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    Toast.makeText(this,(register?"註冊失敗：":"登入失敗：")+e.getMessage(),Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    private void loadAuthAccountInfo() {
+        if(session.isEmpty()) return;
+        String token=session;
+        new Thread(() -> {
+            HttpURLConnection connection=null;
+            try {
+                connection=(HttpURLConnection)new URL(API+"/api/auth/account").openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(12000);
+                connection.setRequestProperty("Authorization","Bearer "+token);
+                int status=connection.getResponseCode();
+                BufferedReader reader=new BufferedReader(new InputStreamReader(
+                    status>=200 && status<300?connection.getInputStream():connection.getErrorStream(),"UTF-8"));
+                StringBuilder response=new StringBuilder();
+                String line;
+                while((line=reader.readLine())!=null) response.append(line);
+                reader.close();
+                if(status<200 || status>=300) throw new Exception("HTTP "+status);
+                JSONObject data=new JSONObject(response.toString());
+                JSONObject user=data.optJSONObject("user");
+                if(!data.optBoolean("ok") || user==null) throw new Exception(data.optString("error","讀取帳號失敗"));
+                authHasPassword=user.optBoolean("hasPassword",false);
+                authGoogleLinked=user.optBoolean("googleLinked",false);
+                authEmailVerified=user.optBoolean("emailVerified",false);
+                authEmail=user.optString("email","");
+                runOnUiThread(() -> {
+                    if(active.equals("我的")) showTab("我的");
+                });
+            } catch(Exception e) {
+                android.util.Log.w("BolsAuth","Account info load failed",e);
+            } finally {
+                if(connection!=null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    private void startGoogleLink() {
+        if(session.isEmpty()) {
+            Toast.makeText(this,"請先登入帳號。",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String token=session;
+        new Thread(() -> {
+            try {
+                JSONObject data=authRequest("/api/auth/google/link/start",new JSONObject(),token);
+                String url=data.optString("url","");
+                if(url.isEmpty()) throw new Exception("伺服器沒有回傳 Google 連結網址。");
+                runOnUiThread(() -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
+                    catch(Exception e) { Toast.makeText(this,"無法開啟 Google 登入。",Toast.LENGTH_LONG).show(); }
+                });
+            } catch(Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,"無法開始 Google 連結："+e.getMessage(),Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void showPasswordChangeDialog() {
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(22),dp(8),dp(22),0);
+        EditText current=authField("目前密碼（首次設定可留空）",true);
+        EditText next=authField("新密碼（至少 10 個字元）",true);
+        EditText confirm=authField("再次輸入新密碼",true);
+        if(authHasPassword) addAuthField(form,"目前密碼",current);
+        addAuthField(form,"新密碼",next);
+        addAuthField(form,"確認新密碼",confirm);
+        AlertDialog dialog=new AlertDialog.Builder(this)
+            .setTitle(authHasPassword?"變更帳號密碼":"設定帳號密碼")
+            .setView(form)
+            .setPositiveButton("儲存",null)
+            .setNegativeButton("取消",null)
+            .create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+            String n=next.getText().toString();
+            if(n.length()<10 || n.length()>128) {
+                Toast.makeText(this,"新密碼需為 10 至 128 個字元。",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if(!n.equals(confirm.getText().toString())) {
+                Toast.makeText(this,"兩次輸入的新密碼不一致。",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            JSONObject payload=new JSONObject();
+            try {
+                payload.put("newPassword",n);
+                if(authHasPassword) payload.put("currentPassword",current.getText().toString());
+            } catch(Exception e) {
+                Toast.makeText(this,"資料準備失敗。",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            String token=session;
+            new Thread(()->{
+                try {
+                    authRequest("/api/auth/password/change",payload,token);
+                    authHasPassword=true;
+                    runOnUiThread(()->{
+                        dialog.dismiss();
+                        if(active.equals("我的")) showTab("我的");
+                        Toast.makeText(this,"密碼已更新。",Toast.LENGTH_LONG).show();
+                    });
+                } catch(Exception e) {
+                    runOnUiThread(()->{
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                        Toast.makeText(this,"密碼更新失敗："+e.getMessage(),Toast.LENGTH_LONG).show();
+                    });
+                }
+            }).start();
+        }));
+        dialog.show();
     }
 
 
@@ -1099,8 +1376,14 @@ public class MainActivity extends Activity {
                 if(token.isEmpty() || user==null) throw new Exception("伺服器回傳資料不完整");
                 String name=user.optString("name",user.optString("email","玩家"));
                 getPreferences(MODE_PRIVATE).edit().putString("session",token).putString("name",name).apply();
+                JSONObject accountUser=user;
                 runOnUiThread(() -> {
-                    session=token; userName=name; buildShell(); showTab("首頁"); registerCurrentPushToken();
+                    session=token; userName=name;
+                    authHasPassword=accountUser.optBoolean("hasPassword",false);
+                    authGoogleLinked=accountUser.optBoolean("googleLinked",true);
+                    authEmailVerified=accountUser.optBoolean("emailVerified",true);
+                    authEmail=accountUser.optString("email","");
+                    buildShell(); showTab("首頁"); registerCurrentPushToken(); loadAuthAccountInfo();
                     Toast.makeText(this,"登入成功，歡迎回來！",Toast.LENGTH_LONG).show();
                 });
             } catch(Exception e) {
