@@ -893,7 +893,7 @@ public class MainActivity extends Activity {
         form.setPadding(dp(22),dp(8),dp(22),0);
         EditText email = authField("Email 地址", false);
         email.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        EditText password = authField("密碼（至少 10 個字元）", true);
+        EditText password = authField("密碼（至少 8 個字元）", true);
         EditText displayName = authField("顯示名稱（註冊時可填）", false);
         addAuthField(form,"Email",email);
         addAuthField(form,"密碼",password);
@@ -1063,7 +1063,7 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(22),dp(8),dp(22),0);
         EditText current=authField("目前密碼（首次設定可留空）",true);
-        EditText next=authField("新密碼（至少 10 個字元）",true);
+        EditText next=authField("新密碼（至少 8 個字元）",true);
         EditText confirm=authField("再次輸入新密碼",true);
         if(authHasPassword) addAuthField(form,"目前密碼",current);
         addAuthField(form,"新密碼",next);
